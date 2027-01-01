@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>同時再生Web — iPhone・iPad・Androidで動画を揃えて再生</title>
+<meta name="description" content="iPhone・iPad・Androidなど複数端末で、同じ動画を同期して同時再生できるWebアプリ。サーバー不要、ファイルは端末から出ません。">
+<style>
+:root{
+  --bg:#101114; --panel:#1a1b1f; --panel2:#222329; --line:#33343c;
+  --text:#f2f2f0; --muted:#a7a8b0; --accent:#ffb02e; --accent-ink:#1c1405;
+  --ok:#3ecf8e; --warn:#ffb02e; --bad:#ff6b6b; --radius:16px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+  line-height:1.55;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:880px;margin:0 auto;padding:20px 16px 48px}
+header{margin:8px 0 18px}
+h1{font-size:28px;margin:0 0 6px;letter-spacing:.01em}
+.lead{color:var(--muted);margin:0;font-size:15px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin:14px 0}
+h2{font-size:17px;margin:0 0 10px}
+h2 .step{display:inline-block;background:var(--accent);color:var(--accent-ink);border-radius:999px;
+  width:24px;height:24px;line-height:24px;text-align:center;font-size:14px;margin-right:8px;vertical-align:2px}
+p.note{color:var(--muted);font-size:13px;margin:8px 0}
+button{font:inherit;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+  border-radius:12px;padding:11px 16px;cursor:pointer;min-height:46px}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+button:disabled{opacity:.45;cursor:not-allowed}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+input[type="text"],input[type="url"],textarea{width:100%;font:inherit;color:var(--text);background:#121317;
+  border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+textarea{min-height:84px;resize:vertical;font-size:12px;word-break:break-all}
+label{font-size:13px;color:var(--muted);display:block;margin:12px 0 6px}
+video{width:100%;background:#000;border-radius:12px;aspect-ratio:16/9;object-fit:contain;display:block}
+.file-name{font-size:13px;color:var(--muted);word-break:break-all}
+#qrBox{display:none;text-align:center;padding:12px;background:#fff;border-radius:12px;margin:12px auto;max-width:320px}
+#qrBox img,#qrBox canvas{max-width:100%;height:auto}
+#scanVideo{display:none;width:100%;border-radius:12px;aspect-ratio:1;object-fit:cover;background:#000}
+.status{font-size:14px}
+.status b{color:var(--accent)}
+ul.peers{list-style:none;margin:8px 0;padding:0}
+ul.peers li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--muted);margin-right:7px}
+.dot.on{background:var(--ok)} .dot.wait{background:var(--warn)}
+.controls{display:flex;gap:10px;align-items:center;margin-top:12px}
+.controls button{flex:0 0 auto;min-width:56px;font-size:18px}
+input[type="range"]{flex:1 1 auto;accent-color:var(--accent);min-height:32px}
+.time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;white-space:nowrap}
+#drift{font-variant-numeric:tabular-nums}
+.big-ready{width:100%;font-size:18px;padding:16px}
+details{margin-top:10px}
+summary{cursor:pointer;color:var(--accent);font-size:14px}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
+@media (min-width:700px){h1{font-size:34px}section{padding:20px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>同時再生Web</h1>
+  <p class="lead">iPhone・iPad・Androidなど、複数の端末で同じ動画をぴったり揃えて再生します。サーバー不要、動画ファイルは端末の外に出ません。</p>
+</header>
+
+<section>
+  <h2><span class="step">1</span>動画を選ぶ（全端末で同じもの）</h2>
+  <div class="row">
+    <button id="pickFile" class="primary" type="button">動画ファイルを選ぶ</button>
+  </div>
+  <input id="fileInput" type="file" accept="video/*" hidden>
+  <p class="file-name" id="fileName">まだ選ばれていません</p>
+  <label for="urlInput">または動画URL（全端末で同じURL）</label>
+  <div class="row">
+    <input id="urlInput" type="url" placeholder="https://example.com/movie.mp4" inputmode="url">
+    <button id="loadUrl" type="button" style="flex:0 0 auto">読み込む</button>
+  </div>
+  <p class="note">おすすめはH.264のMP4です。端末によって再生できる形式が違います（iPhoneはWebM/MKVが苦手です）。</p>
+</section>
+
+<section>
+  <h2><span class="step">2</span>役割を選ぶ</h2>
+  <div class="row" role="group" aria-label="役割">
+    <button id="roleHost" type="button" aria-pressed="false">ホスト（操作する端末）</button>
+    <button id="roleGuest" type="button" aria-pressed="false">参加する端末</button>
+  </div>
+
+  <div id="hostPanel" hidden>
+    <p class="note">参加する端末の台数分、招待コードを作ります。コードを渡して、返ってきた返信コードを貼り付けてください。</p>
+    <button id="makeInvite" class="primary" type="button">招待コードを作る</button>
+    <div id="qrBox" aria-label="招待コードのQR"></div>
+    <label for="inviteOut">招待コード（参加端末へ渡す）</label>
+    <textarea id="inviteOut" readonly placeholder="ここに招待コードが出ます"></textarea>
+    <div class="row">
+      <button id="copyInvite" type="button">招待コードをコピー</button>
+      <button id="shareInvite" type="button">共有する</button>
+    </div>
+    <label for="answerIn">返信コード（参加端末から受け取る）</label>
+    <textarea id="answerIn" placeholder="返信コードを貼り付け"></textarea>
+    <div class="row">
+      <button id="acceptAnswer" type="button">返信コードで接続</button>
+      <button id="scanAnswer" type="button">QRを読み取る</button>
+    </div>
+  </div>
+
+  <div id="guestPanel" hidden>
+    <label for="inviteIn">招待コード（ホストから受け取る）</label>
+    <textarea id="inviteIn" placeholder="招待コードを貼り付け"></textarea>
+    <div class="row">
+      <button id="scanInvite" type="button">QRを読み取る</button>
+      <button id="makeAnswer" class="primary" type="button">返信コードを作る</button>
+    </div>
+    <div id="qrBoxGuest" aria-label="返信コードのQR" style="display:none;text-align:center;padding:12px;background:#fff;border-radius:12px;margin:12px auto;max-width:320px"></div>
+    <label for="answerOut">返信コード（ホストへ渡す）</label>
+    <textarea id="answerOut" readonly placeholder="ここに返信コードが出ます"></textarea>
+    <div class="row">
+      <button id="copyAnswer" type="button">返信コードをコピー</button>
+      <button id="shareAnswer" type="button">共有する</button>
+    </div>
+  </div>
+  <video id="scanVideo" playsinline muted></video>
+  <p class="note" id="scanNote"></p>
+</section>
+
+<section>
+  <h2><span class="step">3</span>準備OKを押す（全端末）</h2>
+  <p class="note">iPhone/iPadは、タップなしでは音付き再生ができません。各端末でこのボタンを押してから、ホストが再生してください。</p>
+  <button id="readyBtn" class="primary big-ready" type="button">準備OK（タップして再生を許可）</button>
+  <p class="status" id="readyStatus">未準備</p>
+</section>
+
+<section>
+  <h2>再生</h2>
+  <video id="video" playsinline muted preload="auto"></video>
+  <div class="controls">
+    <button id="playBtn" type="button" aria-label="再生・一時停止">▶</button>
+    <button id="restartBtn" type="button" aria-label="最初から">↺</button>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="シーク">
+    <span class="time" id="timeLabel">0:00 / 0:00</span>
+    <button id="fsBtn" type="button" aria-label="全画面">⛶</button>
+  </div>
+  <label for="volume">音量（全端末に同じ％を送ります） <span id="volumeLabel">80%</span></label>
+  <input id="volume" type="range" min="0" max="100" value="80" style="width:100%">
+  <p class="note">iPhone/iPadは音量をWebから変えられません。本体の音量ボタンで合わせてください。</p>
+  <p class="status">状態: <b id="stateLabel">未接続</b>　ずれ: <b id="drift">—</b></p>
+  <ul class="peers" id="peerList"></ul>
+</section>
+
+<section>
+  <h2>うまくいかないとき</h2>
+  <details>
+    <summary>接続できない</summary>
+    <p class="note">同じWi-Fiに繋ぐのが一番確実です。モバイル回線同士や厳しいNAT環境では、サーバーなし接続が失敗することがあります。コードは作り直すと新しいものになるので、古いコードと混ぜないでください。</p>
+  </details>
+  <details>
+    <summary>音が出ない（iPhone/iPad）</summary>
+    <p class="note">「準備OK」を押したか、マナーモードになっていないか確認してください。再生開始時にミュート解除を試みますが、端末の仕様で音量ボタン操作が必要な場合があります。</p>
+  </details>
+  <details>
+    <summary>ずれが大きい</summary>
+    <p class="note">自動で補正します。数秒待っても直らない場合は、ホストで一時停止→再生し直すと揃い直します。画面ロックやバックグラウンドでは再生も同期も止まります。</p>
+  </details>
+</section>
+
+<footer>同時再生Web — ファイルは送信されません。接続は端末同士の直接通信（WebRTC）です。</footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const video = $("video");
+const nowMs = () => performance.timeOrigin + performance.now();
+const STUN = {iceServers:[{urls:"stun:stun.l.google.com:19302"}]};
+let role = null;              // "host" | "guest"
+let ready = false;
+let offset = 0;               // guest: hostNow ≈ localNow + offset
+let offsetSamples = [];
+let peers = [];               // host: [{pc, dc, name, ready, drift}]
+let hostLink = null;          // guest: {pc, dc}
+let pendingInvite = null;     // host: peer awaiting answer
+let seekDragging = false;
+let rateTimer = null;
+
+/* ---------- 動画の読み込み ---------- */
+$("pickFile").onclick = () => $("fileInput").click();
+$("fileInput").onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  video.src = URL.createObjectURL(f);
+  $("fileName").textContent = f.name + "（" + Math.round(f.size/1048576*10)/10 + " MB）";
+  resetReady();
+};
+$("loadUrl").onclick = () => {
+  const u = $("urlInput").value.trim();
+  if (!u) return;
+  video.src = u;
+  $("fileName").textContent = u;
+  resetReady();
+};
+function resetReady(){
+  ready = false;
+  $("readyStatus").textContent = "未準備（動画を変えたら、もう一度「準備OK」を押してください）";
+  broadcast({t:"ready", ready:false});
+}
+
+/* ---------- 役割 ---------- */
+$("roleHost").onclick = () => setRole("host");
+$("roleGuest").onclick = () => setRole("guest");
+function setRole(r){
+  role = r;
+  $("roleHost").setAttribute("aria-pressed", r==="host");
+  $("roleGuest").setAttribute("aria-pressed", r==="guest");
+  $("hostPanel").hidden = r!=="host";
+  $("guestPanel").hidden = r!=="guest";
+  $("seek").disabled = r!=="host";
+  $("volume").disabled = r!=="host";
+  updateState();
+}
+
+/* ---------- コードの圧縮 ---------- */
+async function encodeCode(obj){
+  const json = JSON.stringify(obj);
+  try{
+    const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("gzip"));
+    const buf = await new Response(stream).arrayBuffer();
+    return "SPW1." + btoa(String.fromCharCode(...new Uint8Array(buf))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
+  }catch(e){
+    return "SPW0." + btoa(unescape(encodeURIComponent(json))).replaceAll("+","-").replaceAll("/","_").replaceAll("=","");
+  }
+}
+async function decodeCode(code){
+  code = code.trim();
+  const [tag, body] = [code.slice(0,5), code.slice(5)];
+  const b64 = body.replaceAll("-","+").replaceAll("_","/") + "=".repeat((4-body.length%4)%4);
+  const bytes = Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
+  if (tag === "SPW1."){
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return JSON.parse(await new Response(stream).text());
+  }
+  return JSON.parse(decodeURIComponent(escape(String.fromCharCode(...bytes))));
+}
+function waitIce(pc){
+  return new Promise(res=>{
+    if (pc.iceGatheringState === "complete") return res();
+    const to = setTimeout(res, 4000);
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState === "complete"){ clearTimeout(to); res(); }
+    };
+  });
+}
+function showQr(box, text){
+  box.innerHTML = ""; box.style.display = "block";
+  try{
+    new QRCode(box, {text, width:288, height:288, correctLevel:QRCode.CorrectLevel.L});
+  }catch(e){
+    box.style.display = "none";
+    $("scanNote").textContent = "QR表示に失敗しました。コードのコピーで渡してください。";
+  }
+}
+async function copyText(text, btn){
+  try{ await navigator.clipboard.writeText(text); btn.textContent = "コピーしました"; }
+  catch(e){ btn.textContent = "長押しでコピーしてください"; }
+  setTimeout(()=>btn.textContent = btn.dataset.label, 2000);
+}
+async function shareText(text){
+  if (navigator.share){ try{ await navigator.share({text}); }catch(e){} }
+  else $("scanNote").textContent = "共有が使えない端末です。コピーで渡してください。";
+}
+
+/* ---------- ホスト ---------- */
+$("makeInvite").onclick = async () => {
+  const pc = new RTCPeerConnection(STUN);
+  const dc = pc.createDataChannel("sync");
+  const peer = {pc, dc, name:"参加端末" + (peers.length+1), ready:false, drift:null};
+  wireHostPeer(peer);
+  await pc.setLocalDescription(await pc.createOffer());
+  await waitIce(pc);
+  pendingInvite = peer;
+  const code = await encodeCode({type:"offer", sdp:pc.localDescription.sdp});
+  $("inviteOut").value = code;
+  showQr($("qrBox"), code);
+  $("answerIn").value = "";
+  updateState();
+};
+$("acceptAnswer").onclick = async () => {
+  if (!pendingInvite){ alert("先に招待コードを作ってください"); return; }
+  try{
+    const ans = await decodeCode($("answerIn").value);
+    await pendingInvite.pc.setRemoteDescription({type:"answer", sdp:ans.sdp});
+    peers.push(pendingInvite);
+    pendingInvite = null;
+    $("inviteOut").value = ""; $("answerIn").value = "";
+    $("qrBox").style.display = "none";
+    updateState();
+  }catch(e){ alert("返信コードが読めませんでした。貼り付けを確認してください。"); }
+};
+function wireHostPeer(peer){
+  peer.dc.onopen = () => { peer.dc.send(JSON.stringify({t:"hello", volume:$("volume").value})); updateState(); };
+  peer.dc.onclose = () => updateState();
+  peer.dc.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === "ping"){
+      const t = nowMs();
+      peer.dc.send(JSON.stringify({t:"pong", t0:m.t0, t1:t, t2:nowMs()}));
+    }else if (m.t === "ready"){ peer.ready = m.ready; updateState(); }
+    else if (m.t === "drift"){ peer.drift = m.ms; updateState(); }
+  };
+  peer.pc.onconnectionstatechange = updateState;
+}
+function broadcast(m){
+  const s = JSON.stringify(m);
+  if (role === "host") peers.forEach(p=>{ if (p.dc.readyState==="open") p.dc.send(s); });
+  else if (hostLink && hostLink.dc.readyState==="open") hostLink.dc.send(s);
+}
+
+/* ---------- 参加 ---------- */
+$("makeAnswer").onclick = async () => {
+  try{
+    const offer = await decodeCode($("inviteIn").value);
+    const pc = new RTCPeerConnection(STUN);
+    hostLink = {pc, dc:null};
+    pc.ondatachannel = e => { hostLink.dc = e.channel; wireGuestChannel(); };
+    pc.onconnectionstatechange = updateState;
+    await pc.setRemoteDescription({type:"offer", sdp:offer.sdp});
+    await pc.setLocalDescription(await pc.createAnswer());
+    await waitIce(pc);
+    const code = await encodeCode({type:"answer", sdp:pc.localDescription.sdp});
+    $("answerOut").value = code;
+    showQr($("qrBoxGuest"), code);
+    updateState();
+  }catch(e){ alert("招待コードが読めませんでした。貼り付けを確認してください。"); }
+};
+function wireGuestChannel(){
+  const dc = hostLink.dc;
+  dc.onopen = () => { startClockSync(); broadcast({t:"ready", ready}); updateState(); };
+  dc.onclose = updateState;
+  dc.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === "pong"){
+      const t3 = nowMs();
+      const off = ((m.t1 - m.t0) + (m.t2 - t3)) / 2;
+      offsetSamples.push(off);
+      if (offsetSamples.length > 9) offsetSamples.shift();
+      const sorted = [...offsetSamples].sort((a,b)=>a-b);
+      offset = sorted[Math.floor(sorted.length/2)];
+    }
+    else if (m.t === "hello"){ setVolume(m.volume, false); }
+    else if (m.t === "play"){ schedulePlay(m.at, m.pos); }
+    else if (m.t === "pause"){ video.pause(); if (Math.abs(video.currentTime-m.pos)>0.3) video.currentTime=m.pos; }
+    else if (m.t === "seek"){ video.currentTime = m.pos; }
+    else if (m.t === "volume"){ setVolume(m.value, false); }
+    else if (m.t === "state"){ correctDrift(m); }
+  };
+}
+function startClockSync(){
+  const ping = () => broadcast({t:"ping", t0:nowMs()});
+  ping();
+  setInterval(ping, 3000);
+}
+
+/* ---------- QR読み取り ---------- */
+async function scanInto(textareaId){
+  if (!("BarcodeDetector" in window)){
+    $("scanNote").textContent = "この端末はQR読み取りに未対応です。コードを貼り付けてください。";
+    return;
+  }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    const sv = $("scanVideo");
+    sv.srcObject = stream; sv.style.display = "block"; await sv.play();
+    const detector = new BarcodeDetector({formats:["qr_code"]});
+    const tick = async () => {
+      const codes = await detector.detect(sv).catch(()=>[]);
+      if (codes.length){
+        $(textareaId).value = codes[0].rawValue;
+        stream.getTracks().forEach(t=>t.stop());
+        sv.style.display = "none";
+        $("scanNote").textContent = "QRを読み取りました。";
+        return;
+      }
+      if (sv.style.display !== "none") requestAnimationFrame(tick);
+    };
+    tick();
+  }catch(e){
+    $("scanNote").textContent = "カメラが使えませんでした。コードを貼り付けてください。";
+  }
+}
+$("scanInvite").onclick = () => scanInto("inviteIn");
+$("scanAnswer").onclick = () => scanInto("answerIn");
+$("copyInvite").dataset.label = "招待コードをコピー";
+$("copyAnswer").dataset.label = "返信コードをコピー";
+$("copyInvite").onclick = e => copyText($("inviteOut").value, e.target);
+$("copyAnswer").onclick = e => copyText($("answerOut").value, e.target);
+$("shareInvite").onclick = () => shareText($("inviteOut").value);
+$("shareAnswer").onclick = () => shareText($("answerOut").value);
+
+/* ---------- 準備OK ---------- */
+$("readyBtn").onclick = async () => {
+  if (!video.src){ alert("先に動画を選んでください"); return; }
+  try{
+    video.muted = true;
+    await video.play();
+    video.pause();
+    video.muted = false;
+    ready = true;
+    $("readyStatus").textContent = "準備OKです。ホストの再生を待ってください。";
+    broadcast({t:"ready", ready:true});
+  }catch(e){
+    $("readyStatus").textContent = "再生許可に失敗しました。動画が読み込めているか確認してもう一度押してください。";
+  }
+};
+
+/* ---------- 再生制御 ---------- */
+function schedulePlay(hostAt, pos){
+  const delay = role === "host" ? hostAt - nowMs() : (hostAt - offset) - nowMs();
+  video.currentTime = pos;
+  setTimeout(async () => {
+    try{ video.muted = false; await video.play(); }
+    catch(e){ video.muted = true; await video.play().catch(()=>{}); }
+  }, Math.max(0, delay));
+}
+$("playBtn").onclick = () => {
+  if (role !== "host"){ alert("再生・一時停止はホスト端末で操作してください"); return; }
+  if (video.paused){
+    const at = nowMs() + 2500;
+    broadcast({t:"play", at, pos:video.currentTime});
+    schedulePlay(at, video.currentTime);
+  }else{
+    video.pause();
+    broadcast({t:"pause", pos:video.currentTime});
+  }
+};
+$("restartBtn").onclick = () => {
+  if (role !== "host") return;
+  video.currentTime = 0;
+  broadcast({t:"seek", pos:0});
+};
+$("seek").addEventListener("input", e => {
+  if (role !== "host" || !video.duration) return;
+  seekDragging = true;
+  const pos = video.duration * e.target.value / 1000;
+  $("timeLabel").textContent = fmt(pos) + " / " + fmt(video.duration);
+});
+$("seek").addEventListener("change", e => {
+  if (role !== "host" || !video.duration) return;
+  seekDragging = false;
+  const pos = video.duration * e.target.value / 1000;
+  video.currentTime = pos;
+  broadcast({t:"seek", pos});
+});
+function setVolume(v, send){
+  $("volume").value = v;
+  $("volumeLabel").textContent = v + "%";
+  video.volume = v / 100;
+  if (send) broadcast({t:"volume", value:Number(v)});
+}
+$("volume").addEventListener("input", e => setVolume(e.target.value, role==="host"));
+$("fsBtn").onclick = () => {
+  if (video.requestFullscreen) video.requestFullscreen();
+  else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+};
+video.addEventListener("play", () => $("playBtn").textContent = "❚❚");
+video.addEventListener("pause", () => $("playBtn").textContent = "▶");
+function fmt(s){
+  if (!isFinite(s)) return "0:00";
+  s = Math.max(0, Math.floor(s));
+  return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0");
+}
+setInterval(() => {
+  if (video.duration && !seekDragging){
+    $("seek").value = Math.round(video.currentTime / video.duration * 1000);
+    $("timeLabel").textContent = fmt(video.currentTime) + " / " + fmt(video.duration);
+  }
+}, 250);
+
+/* ---------- 同期 ---------- */
+setInterval(() => {
+  if (role === "host" && peers.length){
+    broadcast({t:"state", hostTime:nowMs(), pos:video.currentTime, playing:!video.paused});
+  }
+}, 2000);
+function correctDrift(m){
+  if (!video.duration) return;
+  const expected = m.playing ? m.pos + ((nowMs()+offset) - m.hostTime)/1000 : m.pos;
+  const diff = expected - video.currentTime;   // +なら遅れている
+  const ms = Math.round(diff*1000);
+  $("drift").textContent = (ms>0?"+":"") + ms + " ms";
+  broadcast({t:"drift", ms});
+  if (!m.playing){
+    if (!video.paused) video.pause();
+    if (Math.abs(diff) > 0.3) video.currentTime = expected;
+    return;
+  }
+  if (video.paused){ schedulePlay(nowMs()+offset+800, expected+0.8); return; }
+  if (Math.abs(diff) > 0.35){
+    video.currentTime = expected;
+    video.playbackRate = 1;
+  }else if (Math.abs(diff) > 0.08){
+    video.playbackRate = diff > 0 ? 1.03 : 0.97;
+    clearTimeout(rateTimer);
+    rateTimer = setTimeout(()=>video.playbackRate = 1, 3000);
+  }else{
+    video.playbackRate = 1;
+  }
+}
+
+/* ---------- 状態表示 ---------- */
+function updateState(){
+  const list = $("peerList");
+  list.innerHTML = "";
+  if (role === "host"){
+    const open = peers.filter(p=>p.dc.readyState==="open").length;
+    $("stateLabel").textContent = open ? "参加端末 " + open + "台と接続中" : "参加端末の接続待ち";
+    peers.forEach(p=>{
+      const li = document.createElement("li");
+      const on = p.dc.readyState === "open";
+      li.innerHTML = "<span><span class='dot " + (on?(p.ready?"on":"wait"):"") + "'></span>" + p.name +
+        (on ? (p.ready ? "（準備OK）" : "（準備待ち）") : "（接続中…）") + "</span><span>" +
+        (p.drift==null ? "" : "ずれ " + (p.drift>0?"+":"") + p.drift + " ms") + "</span>";
+      list.appendChild(li);
+    });
+    if (pendingInvite){
+      const li = document.createElement("li");
+      li.innerHTML = "<span><span class='dot wait'></span>招待コード発行済み（返信待ち）</span>";
+      list.appendChild(li);
+    }
+  }else if (role === "guest"){
+    const on = hostLink && hostLink.dc && hostLink.dc.readyState === "open";
+    $("stateLabel").textContent = on ? "ホストと接続中" : "ホストへの接続待ち";
+  }else{
+    $("stateLabel").textContent = "役割を選んでください";
+  }
+}
+setVolume(80, false);
+updateState();
+</script>
+</body>
+</html>
