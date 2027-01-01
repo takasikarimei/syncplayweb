@@ -64,6 +64,14 @@ ul.peers li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;bo
 input[type="range"]{flex:1 1 auto;accent-color:var(--accent);min-height:32px}
 .time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;white-space:nowrap}
 #drift{font-variant-numeric:tabular-nums}
+.drift-badge{display:inline-block;font-size:20px;font-weight:800;padding:4px 14px;border-radius:999px;
+  border:2px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums;vertical-align:middle}
+.drift-badge.good{border-color:var(--ok);color:var(--ok)}
+.drift-badge.mid{border-color:var(--warn);color:var(--warn)}
+.drift-badge.bad{border-color:var(--bad);color:var(--bad)}
+.offset-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.offset-row button{flex:1 1 0;min-width:64px;padding:9px 6px}
+.offset-val{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;min-width:96px;text-align:center}
 .big-ready{width:100%;font-size:18px;padding:16px}
 details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;color:var(--accent);font-size:14px}
@@ -192,7 +200,19 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
   <label for="volume">音量（全端末に同じ％を送ります） <span id="volumeLabel">80%</span></label>
   <input id="volume" type="range" min="0" max="100" value="80" style="width:100%">
   <p class="note">iPhone/iPadは音量をWebから変えられません。本体の音量ボタンで合わせてください。</p>
-  <p class="status">状態: <b id="stateLabel">未接続</b>　ずれ: <b id="drift">—</b></p>
+  <p class="status">状態: <b id="stateLabel">未接続</b></p>
+  <p class="status">この端末のずれ: <span class="drift-badge" id="drift">—</span>
+    <span class="note" id="clockErr"></span></p>
+  <label>この端末のずれ調整（表示・音の遅れが端末ごとに違うとき用）</label>
+  <div class="offset-row" role="group" aria-label="この端末のずれ調整">
+    <button type="button" data-offset="-100">−100ms</button>
+    <button type="button" data-offset="-10">−10ms</button>
+    <span class="offset-val" id="offsetVal">0 ms</span>
+    <button type="button" data-offset="10">＋10ms</button>
+    <button type="button" data-offset="100">＋100ms</button>
+    <button type="button" id="offsetReset">リセット</button>
+  </div>
+  <p class="note">この端末だけ遅れて聞こえる・見える場合は「＋」、進んでいる場合は「−」にしてください。設定はこの端末に保存されます。</p>
 </section>
 
 <section>
@@ -207,7 +227,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
   </details>
   <details>
     <summary>ずれが大きい</summary>
-    <p class="note">自動で補正します。数秒待っても直らない場合は、ホストで一時停止→再生し直すと揃い直します。画面ロックやバックグラウンドでは再生も同期も止まります。</p>
+    <p class="note">ずれは0.5秒ごとに自動補正します。表示が緑（50ms未満）ならほぼ揃っています。特定の端末だけ常に遅れる・進む場合は、その端末の「この端末のずれ調整」で±を合わせてください。画面ロックやバックグラウンドでは再生も同期も止まります。</p>
   </details>
 </section>
 
@@ -235,11 +255,16 @@ let peers = [];
 let hostLink = null;
 let pendingInvite = null;
 let seekDragging = false;
-let rateTimer = null;
 let clockTimer = null;
 let myPeer = null;
 let roomCode = "";
 let lastRetryAction = null;
+let offsetBase = 0, offsetBaseTime = 0, offsetSlope = 0, clockErrMs = null, lastRttMs = null;
+let manualOffsetMs = Number(localStorage.getItem("syncplayweb-offset-ms") || 0) || 0;
+let driftEmaMs = null, lastSeekAt = 0, seekLatencyMs = 80, seekStartedAt = 0;
+let buffering = false, scheduledStartAt = 0, hostStartAt = 0, prepareWaiters = null;
+function offsetAt(t){ return offsetBase + offsetSlope * (t - offsetBaseTime); }
+function hostNow(){ return nowMs() + offsetAt(nowMs()); }
 let guestJoinCode = "";
 let lastHostSeen = 0;
 
@@ -328,7 +353,8 @@ function hostPeerMessage(peer, data){
     const t = nowMs();
     peer.sendRaw(JSON.stringify({t:"pong", t0:m.t0, t1:t, t2:nowMs()}));
   }else if (m.t === "ready"){ peer.ready = m.ready; updateState(); }
-  else if (m.t === "drift"){ peer.drift = m.ms; updateState(); }
+  else if (m.t === "drift"){ peer.drift = m.ms; if (m.rtt != null) peer.rtt = m.rtt; updateState(); }
+  else if (m.t === "prepared"){ peer.prepared = true; if (prepareWaiters) prepareWaiters(); }
   else if (m.t === "name" && m.name){ peer.name = m.name; updateState(); }
 }
 function guestOpened(){
@@ -354,25 +380,63 @@ function guestMessage(data){
   lastHostSeen = nowMs();
   if (m.t === "pong"){
     const t3 = nowMs();
+    const rtt = Math.max(0, (t3 - m.t0) - (m.t2 - m.t1));
     const off = ((m.t1 - m.t0) + (m.t2 - t3)) / 2;
-    offsetSamples.push(off);
-    if (offsetSamples.length > 9) offsetSamples.shift();
-    const sorted = [...offsetSamples].sort((a,b)=>a-b);
-    offset = sorted[Math.floor(sorted.length/2)];
+    lastRttMs = rtt;
+    offsetSamples.push({off, rtt, t:t3});
+    offsetSamples = offsetSamples.filter(x => t3 - x.t < 30000).slice(-24);
+    updateClockEstimate(t3);
   }
   else if (m.t === "hello"){ setVolume(m.volume, false); }
+  else if (m.t === "prepare"){ prepareAt(m.pos); }
   else if (m.t === "play"){ schedulePlay(m.at, m.pos); }
   else if (m.t === "pause"){ video.pause(); if (Math.abs(video.currentTime-m.pos)>0.3) video.currentTime=m.pos; }
   else if (m.t === "seek"){ video.currentTime = m.pos; }
   else if (m.t === "volume"){ setVolume(m.value, false); }
   else if (m.t === "state"){ correctDrift(m); }
 }
+function updateClockEstimate(t3){
+  if (!offsetSamples.length) return;
+  // RTTの小さいサンプルほど信頼できる: 低RTT半分だけ使い、オフセットのトリム中央値を取る
+  const byRtt = [...offsetSamples].sort((a,b)=>a.rtt-b.rtt);
+  const keep = byRtt.slice(0, Math.max(3, Math.ceil(byRtt.length/2)));
+  const offs = keep.map(x=>x.off).sort((a,b)=>a-b);
+  const trim = offs.length >= 5 ? offs.slice(1,-1) : offs;
+  const median = trim[Math.floor(trim.length/2)];
+  // 傾向（時計の進み方の差）を線形回帰で推定し、暴れない範囲に制限
+  let slope = 0;
+  if (keep.length >= 4){
+    const mt = keep.reduce((a,x)=>a+x.t,0)/keep.length;
+    const mo = keep.reduce((a,x)=>a+x.off,0)/keep.length;
+    let num = 0, den = 0;
+    keep.forEach(x=>{ num += (x.t-mt)*(x.off-mo); den += (x.t-mt)*(x.t-mt); });
+    if (den > 0) slope = Math.max(-0.001, Math.min(0.001, num/den));
+  }
+  offsetSlope = slope;
+  const keepTimes = keep.map(x=>x.t).sort((a,b)=>a-b);
+  offsetBaseTime = keepTimes[Math.floor(keepTimes.length/2)];
+  offsetBase = median;
+  offset = offsetAt(t3);
+  const spread = trim.length > 1 ? (trim[trim.length-1]-trim[0])/2 : 0;
+  clockErrMs = Math.round(byRtt[0].rtt/2 + spread);
+  $("clockErr").textContent = "時計推定誤差 ±" + clockErrMs + "ms（往復 " + Math.round(lastRttMs) + "ms）";
+}
 function startClockSync(){
   stopClockSync();
   const ping = () => broadcast({t:"ping", t0:nowMs()});
-  ping();
-  [300,600,1000,1500,2200].forEach(ms=>setTimeout(ping, ms));
-  clockTimer = setInterval(ping, 3000);
+  for (let i=0;i<10;i++) setTimeout(ping, i*150);
+  clockTimer = setInterval(ping, 2000);
+}
+function prepareAt(pos){
+  video.pause();
+  video.playbackRate = 1;
+  let done = false;
+  const finish = () => { if (!done){ done = true; broadcast({t:"prepared"}); } };
+  const onReady = () => { video.removeEventListener("canplay", onReady); finish(); };
+  video.addEventListener("canplay", onReady);
+  try{ video.currentTime = pos; }catch(e){}
+  if (video.readyState >= 3 && Math.abs(video.currentTime-pos) < 0.05) finish();
+  setTimeout(finish, 900);
 }
 function stopClockSync(){
   if (clockTimer){ clearInterval(clockTimer); clockTimer = null; }
@@ -763,8 +827,9 @@ $("readyBtn").onclick = async () => {
   }
 };
 function schedulePlay(hostAt, pos){
-  const delay = role === "host" ? hostAt - nowMs() : (hostAt - offset) - nowMs();
-  video.currentTime = pos;
+  const delay = role === "host" ? hostAt - nowMs() : hostAt - hostNow();
+  scheduledStartAt = nowMs() + Math.max(0, delay);
+  if (Math.abs(video.currentTime - pos) > 0.03) video.currentTime = pos;
   setTimeout(async () => {
     try{ video.muted = false; await video.play(); }
     catch(e){ video.muted = true; await video.play().catch(()=>{}); }
@@ -773,14 +838,42 @@ function schedulePlay(hostAt, pos){
 $("playBtn").onclick = () => {
   if (role !== "host"){ alert("再生・一時停止はホスト端末で操作してください"); return; }
   if (video.paused){
-    const at = nowMs() + 2500;
-    broadcast({t:"play", at, pos:video.currentTime});
-    schedulePlay(at, video.currentTime);
+    startTogether();
   }else{
     video.pause();
     broadcast({t:"pause", pos:video.currentTime});
   }
 };
+let startingTogether = false;
+async function startTogether(){
+  if (startingTogether) return;
+  startingTogether = true;
+  try{ await startTogetherInner(); } finally { startingTogether = false; }
+}
+async function startTogetherInner(){
+  const pos = video.currentTime;
+  const open = peers.filter(p=>p.isOpen());
+  open.forEach(p=>p.prepared = false);
+  broadcast({t:"prepare", pos});
+  // 全端末が再生位置で待機できるまで最大1.2秒待つ
+  const deadline = nowMs() + 1200;
+  await new Promise(res=>{
+    const check = () => {
+      if (open.every(p=>p.prepared || !p.isOpen()) || nowMs() > deadline) res();
+    };
+    prepareWaiters = check;
+    const iv = setInterval(()=>{ check(); if (nowMs() > deadline) clearInterval(iv); }, 100);
+    check();
+    setTimeout(()=>{ clearInterval(iv); res(); }, 1250);
+  });
+  prepareWaiters = null;
+  const maxRtt = Math.max(0, ...open.map(p=>p.rtt || 0));
+  const lead = Math.max(1500, Math.min(4000, maxRtt + 1200));
+  const at = nowMs() + lead;
+  hostStartAt = at;
+  broadcast({t:"play", at, pos});
+  schedulePlay(at, pos);
+}
 $("restartBtn").onclick = () => {
   if (role !== "host") return;
   video.currentTime = 0;
@@ -825,37 +918,88 @@ setInterval(() => {
 }, 250);
 setInterval(() => {
   if (role === "host" && peers.length){
-    broadcast({t:"state", hostTime:nowMs(), pos:video.currentTime, playing:!video.paused});
+    broadcast({t:"state", hostTime:nowMs(), pos:video.currentTime,
+      playing:!video.paused, pending: hostStartAt > nowMs()});
   }
-}, 2000);
+}, 500);
 function correctDrift(m){
-  if (!video.duration) return;
-  const expected = m.playing ? m.pos + ((nowMs()+offset) - m.hostTime)/1000 : m.pos;
+  if (!video.duration || m.pending) return;
+  if (nowMs() < scheduledStartAt + 400) return;
+  const expected = (m.playing ? m.pos + (hostNow() - m.hostTime)/1000 : m.pos)
+    + manualOffsetMs/1000;
   const diff = expected - video.currentTime;
   const ms = Math.round(diff*1000);
-  $("drift").textContent = (ms>0?"+":"") + ms + " ms";
-  broadcast({t:"drift", ms});
+  driftEmaMs = driftEmaMs == null ? ms : driftEmaMs*0.6 + ms*0.4;
+  const shown = Math.round(driftEmaMs);
+  const badge = $("drift");
+  badge.textContent = (shown>0?"+":"") + shown + " ms";
+  badge.className = "drift-badge " + (Math.abs(shown)<50 ? "good" : Math.abs(shown)<150 ? "mid" : "bad");
+  broadcast({t:"drift", ms:shown, rtt:lastRttMs});
+  const busy = buffering || video.seeking || video.readyState < 3;
   if (!m.playing){
+    video.playbackRate = 1;
     if (!video.paused) video.pause();
-    if (Math.abs(diff) > 0.3) video.currentTime = expected;
+    if (!busy && Math.abs(diff) > 0.25) video.currentTime = expected;
     return;
   }
-  if (video.paused){ schedulePlay(nowMs()+offset+800, expected+0.8); return; }
-  if (Math.abs(diff) > 0.35){
-    video.currentTime = expected;
-    video.playbackRate = 1;
-  }else if (Math.abs(diff) > 0.08){
-    video.playbackRate = diff > 0 ? 1.03 : 0.97;
-    clearTimeout(rateTimer);
-    rateTimer = setTimeout(()=>video.playbackRate = 1, 3000);
-  }else{
-    video.playbackRate = 1;
+  if (video.paused){
+    if (!busy) schedulePlay(hostNow()+600, expected+0.6);
+    return;
   }
+  if (busy) return;
+  if (Math.abs(diff) > 0.25){
+    if (nowMs() - lastSeekAt > 1500){
+      lastSeekAt = nowMs();
+      seekStartedAt = nowMs();
+      video.currentTime = expected + seekLatencyMs/1000;
+      video.playbackRate = 1;
+    }
+    return;
+  }
+  let target = 1;
+  if (Math.abs(diff) > 0.03)
+    target = 1 + Math.max(-0.05, Math.min(0.05, diff/2));
+  else if (Math.abs(diff) > 0.02)
+    target = video.playbackRate; // ヒステリシス: 小さいずれでは速度をいじらない
+  const next = video.playbackRate + (target - video.playbackRate)*0.5;
+  if (Math.abs(next - video.playbackRate) > 0.002) video.playbackRate = next;
 }
+video.addEventListener("waiting", () => buffering = true);
+video.addEventListener("stalled", () => buffering = true);
+video.addEventListener("playing", () => buffering = false);
+video.addEventListener("canplay", () => buffering = false);
+video.addEventListener("seeked", () => {
+  if (seekStartedAt){
+    const took = nowMs() - seekStartedAt;
+    if (took > 0 && took < 2000) seekLatencyMs = seekLatencyMs*0.7 + took*0.3;
+    seekStartedAt = 0;
+  }
+});
+function showManualOffset(){
+  $("offsetVal").textContent = (manualOffsetMs>0?"+":"") + manualOffsetMs + " ms";
+}
+document.querySelectorAll("[data-offset]").forEach(btn=>{
+  btn.onclick = () => {
+    manualOffsetMs = Math.max(-1000, Math.min(1000, manualOffsetMs + Number(btn.dataset.offset)));
+    localStorage.setItem("syncplayweb-offset-ms", manualOffsetMs);
+    showManualOffset();
+    driftEmaMs = null;
+  };
+});
+$("offsetReset").onclick = () => {
+  manualOffsetMs = 0;
+  localStorage.setItem("syncplayweb-offset-ms", 0);
+  showManualOffset();
+  driftEmaMs = null;
+};
+showManualOffset();
 function updateState(){
   const list = $("peerList");
   list.innerHTML = "";
   if (role === "host"){
+    const badge = $("drift");
+    badge.textContent = "基準（ホスト）";
+    badge.className = "drift-badge good";
     const open = peers.filter(p=>p.isOpen()).length;
     $("stateLabel").textContent = open ? "参加端末 " + open + "台と接続中"
       : (roomCode ? "部屋 " + roomCode + " で参加待ち" : "参加端末の接続待ち");
@@ -880,8 +1024,8 @@ function updateState(){
     li.innerHTML = "<span><span class='dot " + (on?"on":"wait") + "'></span></span><span></span>";
     li.children[0].appendChild(document.createTextNode(
       "この端末（" + deviceLabel() + "）: " + (on ? "ホストと接続中" : "未接続")));
-    li.children[1].textContent = on && offsetSamples.length
-      ? "時計ずれ補正 " + Math.round(offset) + " ms" : "";
+    li.children[1].textContent = on && clockErrMs != null
+      ? "時計推定誤差 ±" + clockErrMs + " ms" : "";
     list.appendChild(li);
   }else{
     $("stateLabel").textContent = "役割を選んでください";
