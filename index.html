@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>同時再生Web — iPhone・iPad・Androidで動画を揃えて再生</title>
-<meta name="description" content="iPhone・iPad・Androidなど複数端末で、同じ動画を同期して同時再生できるWebアプリ。サーバー不要、ファイルは端末から出ません。">
+<title>同時再生Web — iPhone・iPad・Android・Windowsで動画を揃えて再生</title>
+<meta name="description" content="iPhone・iPad・Android・Windowsなど複数端末で、同じ動画を同期して同時再生できるWebアプリ。部屋コードを入れるだけで接続でき、動画ファイルは端末から出ません。">
 <style>
 :root{
   --bg:#101114; --panel:#1a1b1f; --panel2:#222329; --line:#33343c;
@@ -31,6 +31,7 @@ button:active{transform:translateY(1px)}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
 button:disabled{opacity:.45;cursor:not-allowed}
 button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .row>*{flex:1 1 auto}
 input[type="text"],input[type="url"],textarea{width:100%;font:inherit;color:var(--text);background:#121317;
@@ -39,22 +40,32 @@ textarea{min-height:84px;resize:vertical;font-size:12px;word-break:break-all}
 label{font-size:13px;color:var(--muted);display:block;margin:12px 0 6px}
 video{width:100%;background:#000;border-radius:12px;aspect-ratio:16/9;object-fit:contain;display:block}
 .file-name{font-size:13px;color:var(--muted);word-break:break-all}
-#qrBox{display:none;text-align:center;padding:12px;background:#fff;border-radius:12px;margin:12px auto;max-width:320px}
-#qrBox img,#qrBox canvas{max-width:100%;height:auto}
+.qr-box{display:none;text-align:center;padding:12px;background:#fff;border-radius:12px;margin:12px auto;max-width:320px}
+.qr-box img,.qr-box canvas{max-width:100%;height:auto}
 #scanVideo{display:none;width:100%;border-radius:12px;aspect-ratio:1;object-fit:cover;background:#000}
 .status{font-size:14px}
 .status b{color:var(--accent)}
+.room-code{font-size:44px;font-weight:800;letter-spacing:.18em;text-align:center;margin:10px 0 2px;
+  font-variant-numeric:tabular-nums;color:var(--accent)}
+.room-link{text-align:center;color:var(--muted);font-size:13px;word-break:break-all;margin:0 0 8px}
+#joinCode{font-size:26px;font-weight:700;letter-spacing:.22em;text-align:center;text-transform:uppercase}
+.conn-status{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:14px;background:#141519}
+.conn-status .headline{font-weight:700}
+.conn-status .detail{color:var(--muted);font-size:13px;margin-top:2px}
+.conn-status.error{border-color:var(--bad)}
+.conn-status.error .headline{color:var(--bad)}
+.conn-status.ok{border-color:var(--ok)}
 ul.peers{list-style:none;margin:8px 0;padding:0}
 ul.peers li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--muted);margin-right:7px}
-.dot.on{background:var(--ok)} .dot.wait{background:var(--warn)}
+.dot.on{background:var(--ok)} .dot.wait{background:var(--warn)} .dot.off{background:var(--bad)}
 .controls{display:flex;gap:10px;align-items:center;margin-top:12px}
 .controls button{flex:0 0 auto;min-width:56px;font-size:18px}
 input[type="range"]{flex:1 1 auto;accent-color:var(--accent);min-height:32px}
 .time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;white-space:nowrap}
 #drift{font-variant-numeric:tabular-nums}
 .big-ready{width:100%;font-size:18px;padding:16px}
-details{margin-top:10px}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;color:var(--accent);font-size:14px}
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 @media (min-width:700px){h1{font-size:34px}section{padding:20px}}
@@ -64,7 +75,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 <main>
 <header>
   <h1>同時再生Web</h1>
-  <p class="lead">iPhone・iPad・Androidなど、複数の端末で同じ動画をぴったり揃えて再生します。サーバー不要、動画ファイルは端末の外に出ません。</p>
+  <p class="lead">iPhone・iPad・Android・Windowsなど、複数の端末で同じ動画をぴったり揃えて再生します。部屋コードを入れるだけで接続でき、動画ファイルは端末の外に出ません。</p>
 </header>
 
 <section>
@@ -83,47 +94,82 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
 </section>
 
 <section>
-  <h2><span class="step">2</span>役割を選ぶ</h2>
+  <h2><span class="step">2</span>つなぐ</h2>
   <div class="row" role="group" aria-label="役割">
-    <button id="roleHost" type="button" aria-pressed="false">ホスト（操作する端末）</button>
-    <button id="roleGuest" type="button" aria-pressed="false">参加する端末</button>
+    <button id="roleHost" type="button" aria-pressed="false">ホスト（部屋を作る）</button>
+    <button id="roleGuest" type="button" aria-pressed="false">参加する</button>
   </div>
 
   <div id="hostPanel" hidden>
-    <p class="note">参加する端末の台数分、招待コードを作ります。コードを渡して、返ってきた返信コードを貼り付けてください。</p>
-    <button id="makeInvite" class="primary" type="button">招待コードを作る</button>
-    <div id="qrBox" aria-label="招待コードのQR"></div>
-    <label for="inviteOut">招待コード（参加端末へ渡す）</label>
-    <textarea id="inviteOut" readonly placeholder="ここに招待コードが出ます"></textarea>
-    <div class="row">
-      <button id="copyInvite" type="button">招待コードをコピー</button>
-      <button id="shareInvite" type="button">共有する</button>
+    <p class="note">「部屋を作る」を押すと6文字の部屋コードが出ます。参加する端末でコードを入れるか、QR・リンクを開いてもらってください。何台でも参加できます。</p>
+    <button id="createRoom" class="primary" type="button" style="width:100%">部屋を作る</button>
+    <div id="roomInfo" hidden>
+      <p class="room-code" id="roomCode" aria-label="部屋コード"></p>
+      <p class="room-link" id="roomLink"></p>
+      <div class="qr-box" id="roomQr" aria-label="参加リンクのQR"></div>
+      <div class="row">
+        <button id="copyLink" type="button">リンクをコピー</button>
+        <button id="shareLink" type="button">リンクを共有</button>
+      </div>
     </div>
-    <label for="answerIn">返信コード（参加端末から受け取る）</label>
-    <textarea id="answerIn" placeholder="返信コードを貼り付け"></textarea>
-    <div class="row">
-      <button id="acceptAnswer" type="button">返信コードで接続</button>
-      <button id="scanAnswer" type="button">QRを読み取る</button>
-    </div>
+    <details>
+      <summary>上級者向け：サーバー不要モード（コード手渡し）</summary>
+      <p class="note">接続の仲介サーバーを使わず、招待コードと返信コードを手渡ししてつなぎます。参加端末の台数分、繰り返してください。</p>
+      <button id="makeInvite" type="button">招待コードを作る</button>
+      <div class="qr-box" id="qrBox" aria-label="招待コードのQR"></div>
+      <label for="inviteOut">招待コード（参加端末へ渡す）</label>
+      <textarea id="inviteOut" readonly placeholder="ここに招待コードが出ます"></textarea>
+      <div class="row">
+        <button id="copyInvite" type="button">招待コードをコピー</button>
+        <button id="shareInvite" type="button">共有する</button>
+      </div>
+      <label for="answerIn">返信コード（参加端末から受け取る）</label>
+      <textarea id="answerIn" placeholder="返信コードを貼り付け"></textarea>
+      <div class="row">
+        <button id="acceptAnswer" type="button">返信コードで接続</button>
+        <button id="scanAnswer" type="button">QRを読み取る</button>
+      </div>
+    </details>
   </div>
 
   <div id="guestPanel" hidden>
-    <label for="inviteIn">招待コード（ホストから受け取る）</label>
-    <textarea id="inviteIn" placeholder="招待コードを貼り付け"></textarea>
-    <div class="row">
-      <button id="scanInvite" type="button">QRを読み取る</button>
-      <button id="makeAnswer" class="primary" type="button">返信コードを作る</button>
+    <label for="joinCode">部屋コード（ホストの画面に出ている6文字）</label>
+    <input id="joinCode" type="text" placeholder="ABC234" maxlength="8" autocomplete="off"
+      autocapitalize="characters" spellcheck="false" inputmode="text">
+    <div class="row" style="margin-top:10px">
+      <button id="joinRoom" class="primary" type="button">部屋に入る</button>
+      <button id="rejoinRoom" type="button" hidden>もう一度つなぐ</button>
     </div>
-    <div id="qrBoxGuest" aria-label="返信コードのQR" style="display:none;text-align:center;padding:12px;background:#fff;border-radius:12px;margin:12px auto;max-width:320px"></div>
-    <label for="answerOut">返信コード（ホストへ渡す）</label>
-    <textarea id="answerOut" readonly placeholder="ここに返信コードが出ます"></textarea>
-    <div class="row">
-      <button id="copyAnswer" type="button">返信コードをコピー</button>
-      <button id="shareAnswer" type="button">共有する</button>
-    </div>
+    <p class="note">ホストからリンクやQRをもらった場合は、それを開くだけで自動でつながります。</p>
+    <details>
+      <summary>上級者向け：サーバー不要モード（コード手渡し）</summary>
+      <label for="inviteIn">招待コード（ホストから受け取る）</label>
+      <textarea id="inviteIn" placeholder="招待コードを貼り付け"></textarea>
+      <div class="row">
+        <button id="scanInvite" type="button">QRを読み取る</button>
+        <button id="makeAnswer" type="button">返信コードを作る</button>
+      </div>
+      <div class="qr-box" id="qrBoxGuest" aria-label="返信コードのQR"></div>
+      <label for="answerOut">返信コード（ホストへ渡す）</label>
+      <textarea id="answerOut" readonly placeholder="ここに返信コードが出ます"></textarea>
+      <div class="row">
+        <button id="copyAnswer" type="button">返信コードをコピー</button>
+        <button id="shareAnswer" type="button">共有する</button>
+      </div>
+    </details>
   </div>
+
   <video id="scanVideo" playsinline muted></video>
   <p class="note" id="scanNote"></p>
+
+  <div class="conn-status" id="connStatus" role="status" aria-live="polite">
+    <div class="headline" id="connHeadline">まだつながっていません</div>
+    <div class="detail" id="connDetail">ホストは「部屋を作る」、参加する端末は部屋コードを入れてください。</div>
+    <div class="row" style="margin-top:10px">
+      <button id="retryBtn" type="button" hidden>もう一度試す</button>
+    </div>
+  </div>
+  <ul class="peers" id="peerList"></ul>
 </section>
 
 <section>
@@ -147,14 +193,13 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
   <input id="volume" type="range" min="0" max="100" value="80" style="width:100%">
   <p class="note">iPhone/iPadは音量をWebから変えられません。本体の音量ボタンで合わせてください。</p>
   <p class="status">状態: <b id="stateLabel">未接続</b>　ずれ: <b id="drift">—</b></p>
-  <ul class="peers" id="peerList"></ul>
 </section>
 
 <section>
   <h2>うまくいかないとき</h2>
   <details>
-    <summary>接続できない</summary>
-    <p class="note">同じWi-Fiに繋ぐのが一番確実です。モバイル回線同士や厳しいNAT環境では、サーバーなし接続が失敗することがあります。コードは作り直すと新しいものになるので、古いコードと混ぜないでください。</p>
+    <summary>部屋が見つからない／つながらない</summary>
+    <p class="note">部屋コードが合っているか、ホストの画面が開いたままか確認してください。同じWi-Fiに繋ぐのが一番確実です。モバイル回線同士や厳しいNAT環境では、端末同士の直接接続が失敗することがあります。その場合は「もう一度試す」を押すか、上級者向けのサーバー不要モードを試してください。</p>
   </details>
   <details>
     <summary>音が出ない（iPhone/iPad）</summary>
@@ -166,27 +211,56 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
   </details>
 </section>
 
-<footer>同時再生Web — ファイルは送信されません。接続は端末同士の直接通信（WebRTC）です。</footer>
+<footer>同時再生Web — 動画ファイルは送信されません。同期の通信は端末同士の直接通信（WebRTC）です。</footer>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const video = $("video");
 const nowMs = () => performance.timeOrigin + performance.now();
-const STUN = {iceServers:[{urls:"stun:stun.l.google.com:19302"}]};
-let role = null;              // "host" | "guest"
+const ICE = {iceServers:[
+  {urls:"stun:stun.l.google.com:19302"},
+  {urls:"stun:stun1.l.google.com:19302"}
+]};
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const PEER_PREFIX = "syncplayweb-jp-";
+let role = null;
 let ready = false;
-let offset = 0;               // guest: hostNow ≈ localNow + offset
+let offset = 0;
 let offsetSamples = [];
-let peers = [];               // host: [{pc, dc, name, ready, drift}]
-let hostLink = null;          // guest: {pc, dc}
-let pendingInvite = null;     // host: peer awaiting answer
+let peers = [];
+let hostLink = null;
+let pendingInvite = null;
 let seekDragging = false;
 let rateTimer = null;
+let clockTimer = null;
+let myPeer = null;
+let roomCode = "";
+let lastRetryAction = null;
+let guestJoinCode = "";
+let lastHostSeen = 0;
 
-/* ---------- 動画の読み込み ---------- */
+function deviceLabel(){
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Android/.test(ua)) return "Android";
+  if (/Windows/.test(ua)) return "Windows";
+  if (/Macintosh/.test(ua)) return "Mac";
+  return "端末";
+}
+function setConn(headline, detail, kind, retryAction){
+  $("connHeadline").textContent = headline;
+  $("connDetail").textContent = detail || "";
+  $("connStatus").className = "conn-status" + (kind ? " " + kind : "");
+  lastRetryAction = retryAction || null;
+  $("retryBtn").hidden = !retryAction;
+}
+$("retryBtn").onclick = () => { if (lastRetryAction) lastRetryAction(); };
+
 $("pickFile").onclick = () => $("fileInput").click();
 $("fileInput").onchange = e => {
   const f = e.target.files[0];
@@ -208,7 +282,6 @@ function resetReady(){
   broadcast({t:"ready", ready:false});
 }
 
-/* ---------- 役割 ---------- */
 $("roleHost").onclick = () => setRole("host");
 $("roleGuest").onclick = () => setRole("guest");
 function setRole(r){
@@ -222,7 +295,299 @@ function setRole(r){
   updateState();
 }
 
-/* ---------- コードの圧縮 ---------- */
+function broadcast(m){
+  const s = JSON.stringify(m);
+  if (role === "host") peers.forEach(p=>{ if (p.isOpen()) p.sendRaw(s); });
+  else if (hostLink && hostLink.isOpen()) hostLink.sendRaw(s);
+}
+function hostPeerOpened(peer){
+  peer.status = "接続中";
+  peer.lastSeen = nowMs();
+  peer.sendRaw(JSON.stringify({t:"hello", volume:$("volume").value}));
+  setConn("参加端末とつながりました",
+    peers.filter(p=>p.isOpen()).length + "台が接続中です。全端末で「準備OK」を押してください。", "ok");
+  updateState();
+}
+function hostPeerClosed(peer){
+  const wasListed = peers.includes(peer);
+  peer.status = "切断";
+  peers = peers.filter(p=>p!==peer);
+  if (wasListed){
+    const open = peers.filter(p=>p.isOpen()).length;
+    setConn(peer.name + " が切断しました",
+      open ? open + "台が接続中です。切れた端末は同じ部屋コードで入り直せます。"
+           : "参加端末がいなくなりました。同じ部屋コードで入り直せます。", open ? "ok" : "");
+  }
+  updateState();
+}
+function hostPeerMessage(peer, data){
+  let m;
+  try{ m = JSON.parse(data); }catch(e){ return; }
+  peer.lastSeen = nowMs();
+  if (m.t === "ping"){
+    const t = nowMs();
+    peer.sendRaw(JSON.stringify({t:"pong", t0:m.t0, t1:t, t2:nowMs()}));
+  }else if (m.t === "ready"){ peer.ready = m.ready; updateState(); }
+  else if (m.t === "drift"){ peer.drift = m.ms; updateState(); }
+  else if (m.t === "name" && m.name){ peer.name = m.name; updateState(); }
+}
+function guestOpened(){
+  lastHostSeen = nowMs();
+  startClockSync();
+  broadcast({t:"name", name:deviceLabel()});
+  broadcast({t:"ready", ready});
+  $("rejoinRoom").hidden = true;
+  setConn("ホストとつながりました", "動画を選んで「準備OK」を押してください。再生はホストが操作します。", "ok");
+  updateState();
+}
+function guestClosed(reason){
+  stopClockSync();
+  $("rejoinRoom").hidden = !guestJoinCode;
+  setConn("ホストとの接続が切れました",
+    (reason || "") + "「もう一度つなぐ」で同じ部屋に入り直せます。", "error",
+    guestJoinCode ? () => joinRoom(guestJoinCode, 0) : null);
+  updateState();
+}
+function guestMessage(data){
+  let m;
+  try{ m = JSON.parse(data); }catch(e){ return; }
+  lastHostSeen = nowMs();
+  if (m.t === "pong"){
+    const t3 = nowMs();
+    const off = ((m.t1 - m.t0) + (m.t2 - t3)) / 2;
+    offsetSamples.push(off);
+    if (offsetSamples.length > 9) offsetSamples.shift();
+    const sorted = [...offsetSamples].sort((a,b)=>a-b);
+    offset = sorted[Math.floor(sorted.length/2)];
+  }
+  else if (m.t === "hello"){ setVolume(m.volume, false); }
+  else if (m.t === "play"){ schedulePlay(m.at, m.pos); }
+  else if (m.t === "pause"){ video.pause(); if (Math.abs(video.currentTime-m.pos)>0.3) video.currentTime=m.pos; }
+  else if (m.t === "seek"){ video.currentTime = m.pos; }
+  else if (m.t === "volume"){ setVolume(m.value, false); }
+  else if (m.t === "state"){ correctDrift(m); }
+}
+function startClockSync(){
+  stopClockSync();
+  const ping = () => broadcast({t:"ping", t0:nowMs()});
+  ping();
+  [300,600,1000,1500,2200].forEach(ms=>setTimeout(ping, ms));
+  clockTimer = setInterval(ping, 3000);
+}
+function stopClockSync(){
+  if (clockTimer){ clearInterval(clockTimer); clockTimer = null; }
+}
+setInterval(() => {
+  if (role === "host"){
+    broadcast({t:"hb"});
+    const t = nowMs();
+    [...peers].forEach(p=>{
+      if (p.isOpen() && p.lastSeen && t - p.lastSeen > 75000){
+        try{ p.close(); }catch(e){}
+        hostPeerClosed(p);
+      }
+    });
+  }else if (role === "guest" && hostLink && hostLink.isOpen() && lastHostSeen){
+    if (nowMs() - lastHostSeen > 75000){
+      setConn("ホストから応答がありません",
+        "ホストの画面が開いているか、同じWi-Fiか確認してください。切れた場合は入り直せます。", "error",
+        guestJoinCode ? () => joinRoom(guestJoinCode, 0) : null);
+    }
+  }
+}, 5000);
+
+/* PeerJS（部屋コード） */
+function makeRoomCode(){
+  const buf = new Uint32Array(6);
+  crypto.getRandomValues(buf);
+  return [...buf].map(n=>CODE_ALPHABET[n % CODE_ALPHABET.length]).join("");
+}
+function roomLink(code){
+  return location.origin + location.pathname + "?room=" + code;
+}
+function peerJsAvailable(){
+  if (typeof Peer === "undefined"){
+    setConn("接続の準備ができませんでした",
+      "仲介サーバー用の部品を読み込めませんでした。ネット接続を確認して再読み込みするか、上級者向けのサーバー不要モードを使ってください。",
+      "error", () => location.reload());
+    return false;
+  }
+  return true;
+}
+function destroyMyPeer(){
+  if (myPeer){ try{ myPeer.destroy(); }catch(e){} myPeer = null; }
+}
+$("createRoom").onclick = () => createRoom(0);
+function createRoom(attempt){
+  if (!peerJsAvailable()) return;
+  destroyMyPeer();
+  roomCode = makeRoomCode();
+  setConn("部屋を作っています…", "仲介サーバーに接続中です。", "");
+  $("createRoom").disabled = true;
+  const peer = new Peer(PEER_PREFIX + roomCode.toLowerCase(), {debug:0, config:ICE});
+  myPeer = peer;
+  let brokerRetried = false;
+  peer.on("open", () => {
+    $("createRoom").disabled = false;
+    $("roomInfo").hidden = false;
+    $("roomCode").textContent = roomCode;
+    $("roomLink").textContent = roomLink(roomCode);
+    showQr($("roomQr"), roomLink(roomCode));
+    setConn("部屋ができました。参加を待っています",
+      "部屋コード " + roomCode + " を伝えるか、QR・リンクを開いてもらってください。", "");
+    updateState();
+  });
+  peer.on("connection", conn => {
+    const label = (conn.metadata && conn.metadata.name) || "参加端末";
+    const p = {
+      kind:"peerjs", conn, name:label, ready:false, drift:null,
+      status:"接続中…", lastSeen:nowMs(),
+      isOpen:() => conn.open,
+      sendRaw:s => { try{ conn.send(s); }catch(e){} },
+      close:() => { try{ conn.close(); }catch(e){} }
+    };
+    peers.push(p);
+    conn.on("open", () => hostPeerOpened(p));
+    conn.on("data", d => hostPeerMessage(p, d));
+    conn.on("close", () => hostPeerClosed(p));
+    conn.on("error", () => hostPeerClosed(p));
+    if (conn.peerConnection){
+      conn.peerConnection.addEventListener("iceconnectionstatechange", () => {
+        if (conn.peerConnection.iceConnectionState === "failed"){
+          setConn(label + " と直接つながれませんでした",
+            "同じWi-Fiに繋いでから、もう一度参加してもらってください。", "error");
+          hostPeerClosed(p);
+        }
+      });
+    }
+    updateState();
+  });
+  peer.on("disconnected", () => {
+    if (!brokerRetried && !peer.destroyed){
+      brokerRetried = true;
+      setConn("仲介サーバーとの接続が切れました", "自動でつなぎ直しています…", "");
+      try{ peer.reconnect(); }catch(e){}
+    }
+  });
+  peer.on("error", err => {
+    $("createRoom").disabled = false;
+    if (err.type === "unavailable-id" && attempt < 3){
+      createRoom(attempt + 1);
+      return;
+    }
+    if (["network","server-error","socket-error","socket-closed"].includes(err.type)){
+      setConn("仲介サーバーに届きませんでした",
+        "ネット接続を確認して、もう一度「部屋を作る」を押してください。つながっている参加端末との再生はそのまま続けられます。",
+        "error", () => createRoom(0));
+    }else if (err.type === "browser-incompatible"){
+      setConn("このブラウザは接続に対応していません",
+        "Chrome・Safari・Edgeなど、最近のブラウザで開いてください。", "error");
+    }else{
+      setConn("部屋を作れませんでした",
+        "もう一度試してください。（" + err.type + "）", "error", () => createRoom(0));
+    }
+  });
+}
+$("copyLink").dataset.label = "リンクをコピー";
+$("copyLink").onclick = e => copyText(roomLink(roomCode), e.target);
+$("shareLink").onclick = () => shareText(roomLink(roomCode));
+
+function normalizeCode(raw){
+  return (raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+$("joinRoom").onclick = () => {
+  const code = normalizeCode($("joinCode").value);
+  if (code.length !== 6){
+    setConn("部屋コードは6文字です", "ホストの画面に出ている6文字をそのまま入れてください。", "error");
+    return;
+  }
+  joinRoom(code, 0);
+};
+$("rejoinRoom").onclick = () => { if (guestJoinCode) joinRoom(guestJoinCode, 0); };
+function joinRoom(code, attempt){
+  if (!peerJsAvailable()) return;
+  destroyMyPeer();
+  guestJoinCode = code;
+  $("joinCode").value = code;
+  try{ history.replaceState(null, "", "?room=" + code); }catch(e){}
+  setConn("部屋 " + code + " につないでいます…", "ホストを探しています。", "");
+  $("joinRoom").disabled = true;
+  const peer = new Peer({debug:0, config:ICE});
+  myPeer = peer;
+  let settled = false;
+  const fail = (headline, detail, retry) => {
+    if (settled) return;
+    settled = true;
+    $("joinRoom").disabled = false;
+    setConn(headline, detail, "error", retry ? () => joinRoom(code, 0) : null);
+    updateState();
+  };
+  const timeout = setTimeout(() => {
+    if (hostLink && hostLink.isOpen()) return;
+    fail("ホストに届きませんでした",
+      "部屋コードが合っているか、ホストの画面が開いているか確認してください。同じWi-Fiだと確実です。もう一度試すこともできます。",
+      true);
+  }, 15000);
+  peer.on("open", () => {
+    const conn = peer.connect(PEER_PREFIX + code.toLowerCase(), {
+      reliable:true, metadata:{name:deviceLabel()}
+    });
+    hostLink = {
+      kind:"peerjs", conn,
+      isOpen:() => conn.open,
+      sendRaw:s => { try{ conn.send(s); }catch(e){} },
+      close:() => { try{ conn.close(); }catch(e){} }
+    };
+    conn.on("open", () => {
+      settled = true;
+      clearTimeout(timeout);
+      $("joinRoom").disabled = false;
+      guestOpened();
+    });
+    conn.on("data", d => guestMessage(d));
+    conn.on("close", () => { clearTimeout(timeout); if (settled) guestClosed(""); });
+    conn.on("error", () => {
+      clearTimeout(timeout);
+      if (!settled) fail("接続に失敗しました", "同じWi-Fiに繋いで、もう一度試してください。", true);
+      else guestClosed("接続エラー。");
+    });
+    if (conn.peerConnection){
+      conn.peerConnection.addEventListener("iceconnectionstatechange", () => {
+        if (conn.peerConnection.iceConnectionState === "failed" && !conn.open){
+          clearTimeout(timeout);
+          fail("端末同士が直接つながれませんでした",
+            "同じWi-Fiに繋いでから、もう一度試してください。モバイル回線同士だと失敗することがあります。", true);
+        }
+      });
+    }
+  });
+  peer.on("error", err => {
+    clearTimeout(timeout);
+    if (err.type === "peer-unavailable" && attempt < 1){
+      setConn("部屋を探しています…", "ホストの準備が終わっていない可能性があるため、もう一度確認します。", "");
+      setTimeout(() => joinRoom(code, attempt + 1), 2000);
+    }else if (err.type === "peer-unavailable"){
+      fail("部屋が見つかりませんでした",
+        "部屋コード " + code + " の部屋がありません。コードの間違いか、ホストが部屋を閉じています。ホストに新しいコードを確認してください。",
+        true);
+    }else if (["network","server-error","socket-error","socket-closed"].includes(err.type)){
+      if (attempt < 1){
+        setConn("仲介サーバーに届きませんでした", "自動でもう一度試しています…", "");
+        setTimeout(() => joinRoom(code, attempt + 1), 1500);
+      }else{
+        fail("仲介サーバーに届きませんでした",
+          "ネット接続を確認して、もう一度試してください。", true);
+      }
+    }else if (err.type === "browser-incompatible"){
+      fail("このブラウザは接続に対応していません",
+        "Chrome・Safari・Edgeなど、最近のブラウザで開いてください。", false);
+    }else if (!settled){
+      fail("接続に失敗しました", "もう一度試してください。（" + err.type + "）", true);
+    }
+  });
+}
+
+/* 手動コード（サーバー不要モード） */
 async function encodeCode(obj){
   const json = JSON.stringify(obj);
   try{
@@ -259,7 +624,7 @@ function showQr(box, text){
     new QRCode(box, {text, width:288, height:288, correctLevel:QRCode.CorrectLevel.L});
   }catch(e){
     box.style.display = "none";
-    $("scanNote").textContent = "QR表示に失敗しました。コードのコピーで渡してください。";
+    $("scanNote").textContent = "QR表示に失敗しました。コードやリンクのコピーで渡してください。";
   }
 }
 async function copyText(text, btn){
@@ -271,13 +636,26 @@ async function shareText(text){
   if (navigator.share){ try{ await navigator.share({text}); }catch(e){} }
   else $("scanNote").textContent = "共有が使えない端末です。コピーで渡してください。";
 }
-
-/* ---------- ホスト ---------- */
 $("makeInvite").onclick = async () => {
-  const pc = new RTCPeerConnection(STUN);
+  const pc = new RTCPeerConnection(ICE);
   const dc = pc.createDataChannel("sync");
-  const peer = {pc, dc, name:"参加端末" + (peers.length+1), ready:false, drift:null};
-  wireHostPeer(peer);
+  const peer = {
+    kind:"manual", pc, dc, name:"参加端末", ready:false, drift:null,
+    status:"返信待ち", lastSeen:nowMs(),
+    isOpen:() => dc.readyState === "open",
+    sendRaw:s => { try{ dc.send(s); }catch(e){} },
+    close:() => { try{ pc.close(); }catch(e){} }
+  };
+  dc.onopen = () => hostPeerOpened(peer);
+  dc.onclose = () => hostPeerClosed(peer);
+  dc.onmessage = e => hostPeerMessage(peer, e.data);
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "failed"){
+      setConn("端末同士が直接つながれませんでした",
+        "同じWi-Fiに繋いで、招待コードから作り直してください。", "error");
+    }
+    updateState();
+  };
   await pc.setLocalDescription(await pc.createOffer());
   await waitIce(pc);
   pendingInvite = peer;
@@ -285,6 +663,7 @@ $("makeInvite").onclick = async () => {
   $("inviteOut").value = code;
   showQr($("qrBox"), code);
   $("answerIn").value = "";
+  setConn("招待コードを作りました", "参加端末に渡して、返信コードを受け取ってください。", "");
   updateState();
 };
 $("acceptAnswer").onclick = async () => {
@@ -292,78 +671,48 @@ $("acceptAnswer").onclick = async () => {
   try{
     const ans = await decodeCode($("answerIn").value);
     await pendingInvite.pc.setRemoteDescription({type:"answer", sdp:ans.sdp});
+    pendingInvite.status = "接続中…";
     peers.push(pendingInvite);
     pendingInvite = null;
     $("inviteOut").value = ""; $("answerIn").value = "";
     $("qrBox").style.display = "none";
+    setConn("返信コードを受け取りました", "接続しています…", "");
     updateState();
   }catch(e){ alert("返信コードが読めませんでした。貼り付けを確認してください。"); }
 };
-function wireHostPeer(peer){
-  peer.dc.onopen = () => { peer.dc.send(JSON.stringify({t:"hello", volume:$("volume").value})); updateState(); };
-  peer.dc.onclose = () => updateState();
-  peer.dc.onmessage = e => {
-    const m = JSON.parse(e.data);
-    if (m.t === "ping"){
-      const t = nowMs();
-      peer.dc.send(JSON.stringify({t:"pong", t0:m.t0, t1:t, t2:nowMs()}));
-    }else if (m.t === "ready"){ peer.ready = m.ready; updateState(); }
-    else if (m.t === "drift"){ peer.drift = m.ms; updateState(); }
-  };
-  peer.pc.onconnectionstatechange = updateState;
-}
-function broadcast(m){
-  const s = JSON.stringify(m);
-  if (role === "host") peers.forEach(p=>{ if (p.dc.readyState==="open") p.dc.send(s); });
-  else if (hostLink && hostLink.dc.readyState==="open") hostLink.dc.send(s);
-}
-
-/* ---------- 参加 ---------- */
 $("makeAnswer").onclick = async () => {
   try{
     const offer = await decodeCode($("inviteIn").value);
-    const pc = new RTCPeerConnection(STUN);
-    hostLink = {pc, dc:null};
-    pc.ondatachannel = e => { hostLink.dc = e.channel; wireGuestChannel(); };
-    pc.onconnectionstatechange = updateState;
+    const pc = new RTCPeerConnection(ICE);
+    hostLink = {
+      kind:"manual", pc, dc:null,
+      isOpen:() => !!(hostLink.dc && hostLink.dc.readyState === "open"),
+      sendRaw:s => { try{ hostLink.dc.send(s); }catch(e){} },
+      close:() => { try{ pc.close(); }catch(e){} }
+    };
+    pc.ondatachannel = e => {
+      hostLink.dc = e.channel;
+      e.channel.onopen = guestOpened;
+      e.channel.onclose = () => guestClosed("");
+      e.channel.onmessage = ev => guestMessage(ev.data);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed"){
+        setConn("端末同士が直接つながれませんでした",
+          "同じWi-Fiに繋いで、招待コードから作り直してください。", "error");
+      }
+      updateState();
+    };
     await pc.setRemoteDescription({type:"offer", sdp:offer.sdp});
     await pc.setLocalDescription(await pc.createAnswer());
     await waitIce(pc);
     const code = await encodeCode({type:"answer", sdp:pc.localDescription.sdp});
     $("answerOut").value = code;
     showQr($("qrBoxGuest"), code);
+    setConn("返信コードを作りました", "ホストに渡してください。ホストが受け取るとつながります。", "");
     updateState();
   }catch(e){ alert("招待コードが読めませんでした。貼り付けを確認してください。"); }
 };
-function wireGuestChannel(){
-  const dc = hostLink.dc;
-  dc.onopen = () => { startClockSync(); broadcast({t:"ready", ready}); updateState(); };
-  dc.onclose = updateState;
-  dc.onmessage = e => {
-    const m = JSON.parse(e.data);
-    if (m.t === "pong"){
-      const t3 = nowMs();
-      const off = ((m.t1 - m.t0) + (m.t2 - t3)) / 2;
-      offsetSamples.push(off);
-      if (offsetSamples.length > 9) offsetSamples.shift();
-      const sorted = [...offsetSamples].sort((a,b)=>a-b);
-      offset = sorted[Math.floor(sorted.length/2)];
-    }
-    else if (m.t === "hello"){ setVolume(m.volume, false); }
-    else if (m.t === "play"){ schedulePlay(m.at, m.pos); }
-    else if (m.t === "pause"){ video.pause(); if (Math.abs(video.currentTime-m.pos)>0.3) video.currentTime=m.pos; }
-    else if (m.t === "seek"){ video.currentTime = m.pos; }
-    else if (m.t === "volume"){ setVolume(m.value, false); }
-    else if (m.t === "state"){ correctDrift(m); }
-  };
-}
-function startClockSync(){
-  const ping = () => broadcast({t:"ping", t0:nowMs()});
-  ping();
-  setInterval(ping, 3000);
-}
-
-/* ---------- QR読み取り ---------- */
 async function scanInto(textareaId){
   if (!("BarcodeDetector" in window)){
     $("scanNote").textContent = "この端末はQR読み取りに未対応です。コードを貼り付けてください。";
@@ -399,7 +748,6 @@ $("copyAnswer").onclick = e => copyText($("answerOut").value, e.target);
 $("shareInvite").onclick = () => shareText($("inviteOut").value);
 $("shareAnswer").onclick = () => shareText($("answerOut").value);
 
-/* ---------- 準備OK ---------- */
 $("readyBtn").onclick = async () => {
   if (!video.src){ alert("先に動画を選んでください"); return; }
   try{
@@ -414,8 +762,6 @@ $("readyBtn").onclick = async () => {
     $("readyStatus").textContent = "再生許可に失敗しました。動画が読み込めているか確認してもう一度押してください。";
   }
 };
-
-/* ---------- 再生制御 ---------- */
 function schedulePlay(hostAt, pos){
   const delay = role === "host" ? hostAt - nowMs() : (hostAt - offset) - nowMs();
   video.currentTime = pos;
@@ -477,8 +823,6 @@ setInterval(() => {
     $("timeLabel").textContent = fmt(video.currentTime) + " / " + fmt(video.duration);
   }
 }, 250);
-
-/* ---------- 同期 ---------- */
 setInterval(() => {
   if (role === "host" && peers.length){
     broadcast({t:"state", hostTime:nowMs(), pos:video.currentTime, playing:!video.paused});
@@ -487,7 +831,7 @@ setInterval(() => {
 function correctDrift(m){
   if (!video.duration) return;
   const expected = m.playing ? m.pos + ((nowMs()+offset) - m.hostTime)/1000 : m.pos;
-  const diff = expected - video.currentTime;   // +なら遅れている
+  const diff = expected - video.currentTime;
   const ms = Math.round(diff*1000);
   $("drift").textContent = (ms>0?"+":"") + ms + " ms";
   broadcast({t:"drift", ms});
@@ -508,20 +852,20 @@ function correctDrift(m){
     video.playbackRate = 1;
   }
 }
-
-/* ---------- 状態表示 ---------- */
 function updateState(){
   const list = $("peerList");
   list.innerHTML = "";
   if (role === "host"){
-    const open = peers.filter(p=>p.dc.readyState==="open").length;
-    $("stateLabel").textContent = open ? "参加端末 " + open + "台と接続中" : "参加端末の接続待ち";
+    const open = peers.filter(p=>p.isOpen()).length;
+    $("stateLabel").textContent = open ? "参加端末 " + open + "台と接続中"
+      : (roomCode ? "部屋 " + roomCode + " で参加待ち" : "参加端末の接続待ち");
     peers.forEach(p=>{
       const li = document.createElement("li");
-      const on = p.dc.readyState === "open";
-      li.innerHTML = "<span><span class='dot " + (on?(p.ready?"on":"wait"):"") + "'></span>" + p.name +
-        (on ? (p.ready ? "（準備OK）" : "（準備待ち）") : "（接続中…）") + "</span><span>" +
-        (p.drift==null ? "" : "ずれ " + (p.drift>0?"+":"") + p.drift + " ms") + "</span>";
+      const on = p.isOpen();
+      const label = on ? (p.ready ? "準備OK" : "準備待ち") : p.status;
+      li.innerHTML = "<span><span class='dot " + (on?(p.ready?"on":"wait"):"wait") + "'></span></span><span></span>";
+      li.children[0].appendChild(document.createTextNode(p.name + "（" + label + "）"));
+      li.children[1].textContent = p.drift==null ? "" : "ずれ " + (p.drift>0?"+":"") + p.drift + " ms";
       list.appendChild(li);
     });
     if (pendingInvite){
@@ -530,14 +874,34 @@ function updateState(){
       list.appendChild(li);
     }
   }else if (role === "guest"){
-    const on = hostLink && hostLink.dc && hostLink.dc.readyState === "open";
+    const on = hostLink && hostLink.isOpen();
     $("stateLabel").textContent = on ? "ホストと接続中" : "ホストへの接続待ち";
+    const li = document.createElement("li");
+    li.innerHTML = "<span><span class='dot " + (on?"on":"wait") + "'></span></span><span></span>";
+    li.children[0].appendChild(document.createTextNode(
+      "この端末（" + deviceLabel() + "）: " + (on ? "ホストと接続中" : "未接続")));
+    li.children[1].textContent = on && offsetSamples.length
+      ? "時計ずれ補正 " + Math.round(offset) + " ms" : "";
+    list.appendChild(li);
   }else{
     $("stateLabel").textContent = "役割を選んでください";
   }
 }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (role === "host") broadcast({t:"hb"});
+  else if (role === "guest" && hostLink && hostLink.isOpen()) broadcast({t:"ping", t0:nowMs()});
+});
 setVolume(80, false);
 updateState();
+(function(){
+  const code = normalizeCode(new URLSearchParams(location.search).get("room") || "");
+  if (code.length === 6){
+    setRole("guest");
+    $("joinCode").value = code;
+    joinRoom(code, 0);
+  }
+})();
 </script>
 </body>
 </html>
